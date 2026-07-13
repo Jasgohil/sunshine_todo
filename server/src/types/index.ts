@@ -87,3 +87,12 @@ export interface JazzyMessage {
   content: string;
   createdAt: string;
 }
+
+export interface MusicTune {
+  id: 'rain' | 'lofi' | 'forest' | 'waves';
+  label: string;
+  url: string;
+  isCustom: boolean;
+  updatedAt: string;
+}
+

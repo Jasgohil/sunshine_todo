@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { MongoClient, Collection } from 'mongodb';
-import { Task, CalendarEvent, JournalEntry, FocusSession, JazzyNote, Poem, User, JazzyMessage } from '../types';
+import { Task, CalendarEvent, JournalEntry, FocusSession, JazzyNote, Poem, User, JazzyMessage, MusicTune } from '../types';
 
 const DB_FILE = path.join(process.cwd(), 'db.json');
 
@@ -108,6 +108,7 @@ class LocalJsonDb {
     jazzyNotes: JazzyNote[];
     poems: Poem[];
     jazzyMessages?: JazzyMessage[];
+    tunes?: MusicTune[];
     aiCache?: { key: string; value: any; updatedDate: string; }[];
   };
 
@@ -352,6 +353,36 @@ class LocalJsonDb {
           createdAt: new Date().toISOString()
         }
       ],
+      tunes: [
+        {
+          id: 'rain',
+          label: 'Rain Shower',
+          url: '/sounds/rain.mp3',
+          isCustom: false,
+          updatedAt: new Date().toISOString()
+        },
+        {
+          id: 'lofi',
+          label: 'Deep Lo-Fi',
+          url: '/sounds/lofi.mp3',
+          isCustom: false,
+          updatedAt: new Date().toISOString()
+        },
+        {
+          id: 'forest',
+          label: 'Quiet Forest',
+          url: '/sounds/forest.mp3',
+          isCustom: false,
+          updatedAt: new Date().toISOString()
+        },
+        {
+          id: 'waves',
+          label: 'Ocean Waves',
+          url: '/sounds/waves.mp3',
+          isCustom: false,
+          updatedAt: new Date().toISOString()
+        }
+      ],
       aiCache: []
     };
   }
@@ -431,6 +462,7 @@ export class Database {
   public static jazzyNotes: IDbCollection<JazzyNote>;
   public static poems: IDbCollection<Poem>;
   public static jazzyMessages: IDbCollection<JazzyMessage>;
+  public static tunes: IDbCollection<MusicTune>;
   public static aiCache: IDbCollection<{ key: string; value: any; updatedDate: string; }>;
 
   public static async init(): Promise<void> {
@@ -454,6 +486,7 @@ export class Database {
         this.jazzyNotes = new MongoDbCollection<JazzyNote>(() => dbInstance.collection('jazzyNotes'));
         this.poems = new MongoDbCollection<Poem>(() => dbInstance.collection('poems'));
         this.jazzyMessages = new MongoDbCollection<JazzyMessage>(() => dbInstance.collection('jazzyMessages'));
+        this.tunes = new MongoDbCollection<MusicTune>(() => dbInstance.collection('tunes'));
         this.aiCache = new MongoDbCollection<{ key: string; value: any; updatedDate: string; }>(() => dbInstance.collection('aiCache'));
  
         const userCount = await this.users.countDocuments();
@@ -468,8 +501,18 @@ export class Database {
           await this.jazzyNotes.insertMany(local.data.jazzyNotes);
           await this.poems.insertMany(local.data.poems);
           await this.jazzyMessages.insertMany(local.data.jazzyMessages || []);
+          await this.tunes.insertMany(local.data.tunes || []);
           await this.aiCache.insertMany(local.data.aiCache || []);
           console.log('📤 Seeding complete.');
+        } else {
+          // If MongoDB has users, make sure tunes collection is populated
+          const tuneCount = await this.tunes.countDocuments();
+          if (tuneCount === 0) {
+            console.log('❓ MongoDB tunes collection is empty. Seeding default tunes...');
+            const local = new LocalJsonDb();
+            await this.tunes.insertMany(local.data.tunes || []);
+            console.log('📤 Seeding tunes complete.');
+          }
         }
         return;
       } catch (err) {
@@ -521,10 +564,45 @@ export class Database {
       (val) => { l.data.jazzyMessages = val; },
       () => l.writeLocal()
     );
+    this.tunes = new JsonCollection<MusicTune>(
+      () => l.data.tunes || [],
+      (val) => { l.data.tunes = val; },
+      () => l.writeLocal()
+    );
     this.aiCache = new JsonCollection<{ key: string; value: any; updatedDate: string; }>(
       () => l.data.aiCache || [],
       (val) => { l.data.aiCache = val; },
       () => l.writeLocal()
     );
+
+    // Seed or migrate default tunes to local paths
+    const allTunes = await this.tunes.find({});
+    if (allTunes.length === 0) {
+      console.log('❓ Seeding default tunes to database...');
+      const local = new LocalJsonDb();
+      await this.tunes.insertMany(local.data.tunes || []);
+      console.log('📤 Seeding tunes complete.');
+    } else {
+      console.log('🔄 Checking tunes for old URL migration...');
+      const fallbackMapping: Record<string, string> = {
+        rain: '/sounds/rain.mp3',
+        lofi: '/sounds/lofi.mp3',
+        forest: '/sounds/forest.mp3',
+        waves: '/sounds/waves.mp3'
+      };
+      for (const t of allTunes) {
+        // If not custom (standard fallback) OR using old external URLs, migrate it to the new local MP3 path
+        if (!t.isCustom || t.url.includes('wikimedia.org') || t.url.includes('soundhelix.com')) {
+          await this.tunes.updateOne({ id: t.id }, {
+            $set: {
+              url: fallbackMapping[t.id] || t.url,
+              isCustom: false,
+              updatedAt: new Date().toISOString()
+            }
+          });
+        }
+      }
+      console.log('✅ Tunes migration check complete.');
+    }
   }
 }

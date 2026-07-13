@@ -81,3 +81,12 @@ export interface DailyQuote {
   text: string;
   author: string;
 }
+
+export interface MusicTune {
+  id: 'rain' | 'lofi' | 'forest' | 'waves';
+  label: string;
+  url: string;
+  isCustom: boolean;
+  updatedAt: string;
+}
+

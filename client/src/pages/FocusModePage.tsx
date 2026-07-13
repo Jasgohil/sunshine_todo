@@ -12,6 +12,7 @@ import {
   Music,
   Moon
 } from 'lucide-react';
+import api from '../utils/api';
 
 const FocusModePage: React.FC = () => {
   // Timer states
@@ -24,8 +25,18 @@ const FocusModePage: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [ambientTheme, setAmbientTheme] = useState<'aurora' | 'nebula' | 'breathing'>('aurora');
   const [bgSound, setBgSound] = useState<'none' | 'rain' | 'forest' | 'lofi'>('none');
+  const [customTunes, setCustomTunes] = useState<any[]>([]);
 
   const timerRef = useRef<any>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const currentSoundRef = useRef<string>('none');
+
+  // Fetch custom tunes on load
+  useEffect(() => {
+    api.get('/jazzy/tunes')
+      .then((res) => setCustomTunes(res.data))
+      .catch((err) => console.error('Failed to load focus music tunes:', err));
+  }, []);
 
   // Sync custom time with timer when changed
   useEffect(() => {
@@ -56,6 +67,53 @@ const FocusModePage: React.FC = () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [isActive]);
+
+  // Play/stop audio immediately when sound selection changes
+  const handleSoundChange = (soundId: 'none' | 'rain' | 'forest' | 'lofi') => {
+    setBgSound(soundId);
+    currentSoundRef.current = soundId;
+
+    // Stop existing audio
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+
+    if (soundId === 'none') return;
+
+    // Resolve URL: prefer admin-configured tune, fall back to local files
+    const localFallbacks: Record<string, string> = {
+      rain: '/sounds/rain-shower.mp3',
+      forest: '/sounds/forest.mp3',
+      lofi: '/sounds/lofi.mp3'
+    };
+
+    const tune = customTunes.find(t => t.id === soundId);
+    const targetUrl = (tune?.url && tune.url.trim() !== '') ? tune.url : localFallbacks[soundId];
+
+    if (!targetUrl) return;
+
+    const audio = new Audio(targetUrl);
+    audio.loop = true;
+    audio.volume = 0.5;
+    audioRef.current = audio;
+
+    audio.play().catch(err => {
+      console.warn('Audio play failed:', err);
+    });
+  };
+
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   const toggleTimer = () => {
     setIsActive(!isActive);
@@ -266,7 +324,7 @@ const FocusModePage: React.FC = () => {
                   <Volume2 size={12} className="text-sunshine-orange" />
                   <select
                     value={bgSound}
-                    onChange={(e) => setBgSound(e.target.value as any)}
+                    onChange={(e) => handleSoundChange(e.target.value as any)}
                     className="bg-transparent border-none text-[10px] font-bold uppercase text-sunshine-textNearWhite focus:outline-none cursor-pointer"
                   >
                     <option value="none" className="bg-card">No sound</option>

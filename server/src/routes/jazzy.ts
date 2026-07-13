@@ -212,4 +212,98 @@ router.delete('/messages/:id', adminMiddleware as any, async (req: Authenticated
   }
 });
 
+// --- Ambient Music Tunes ---
+// GET /api/jazzy/tunes (All Users - Public read)
+router.get('/tunes', async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+  try {
+    const tunes = await Database.tunes.find();
+    return res.json(tunes);
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to retrieve ambient tunes.' });
+  }
+});
+
+// POST /api/jazzy/tunes (Admin only)
+router.post('/tunes', adminMiddleware as any, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+  const { id, label, url } = req.body;
+  if (!id || !label || !url) {
+    return res.status(400).json({ error: 'ID, label, and URL are required.' });
+  }
+  
+  if (!['rain', 'lofi', 'forest', 'waves'].includes(id)) {
+    return res.status(400).json({ error: 'Invalid tune ID. Must be rain, lofi, forest, or waves.' });
+  }
+
+  try {
+    const existing = await Database.tunes.findOne({ id });
+    const isCustom = true;
+    const updatedAt = new Date().toISOString();
+
+    if (existing) {
+      const success = await Database.tunes.updateOne({ id }, {
+        $set: { label, url, isCustom, updatedAt }
+      });
+      if (!success) {
+        return res.status(500).json({ error: 'Failed to update ambient tune.' });
+      }
+      return res.json({ id, label, url, isCustom, updatedAt });
+    } else {
+      const newTune = { id, label, url, isCustom, updatedAt };
+      await Database.tunes.insertOne(newTune);
+      return res.status(201).json(newTune);
+    }
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to save ambient tune.' });
+  }
+});
+
+// POST /api/jazzy/tunes/reset (Admin only)
+router.post('/tunes/reset', adminMiddleware as any, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+  const { id } = req.body;
+  if (!id) {
+    return res.status(400).json({ error: 'Tune ID is required.' });
+  }
+
+  const defaults: Record<string, { label: string, url: string }> = {
+    rain: {
+      label: 'Rain Shower',
+      url: '/sounds/rain-shower.mp3'
+    },
+    lofi: {
+      label: 'Deep Lo-Fi',
+      url: '/sounds/lofi.mp3'
+    },
+    forest: {
+      label: 'Quiet Forest',
+      url: '/sounds/forest.mp3'
+    },
+    waves: {
+      label: 'Ocean Waves',
+      url: '/sounds/waves.mp3'
+    }
+  };
+
+  const defaultTune = defaults[id];
+  if (!defaultTune) {
+    return res.status(400).json({ error: 'Invalid tune ID.' });
+  }
+
+  try {
+    const success = await Database.tunes.updateOne({ id }, {
+      $set: {
+        label: defaultTune.label,
+        url: defaultTune.url,
+        isCustom: false,
+        updatedAt: new Date().toISOString()
+      }
+    });
+    if (!success) {
+      return res.status(500).json({ error: 'Failed to reset ambient tune.' });
+    }
+    return res.json({ id, ...defaultTune, isCustom: false, updatedAt: new Date().toISOString() });
+  } catch (error) {
+    return res.status(500).json({ error: 'Failed to reset ambient tune.' });
+  }
+});
+
 export default router;

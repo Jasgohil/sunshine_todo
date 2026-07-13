@@ -195,4 +195,32 @@ router.put('/password', authMiddleware as any, async (req: AuthenticatedRequest,
   }
 });
 
+// GET /api/auth/debug-db
+router.get('/debug-db', async (req: any, res: Response): Promise<any> => {
+  try {
+    const isLocalMode = !(process.env.MONGODB_URI);
+    const mongoUriMasked = process.env.MONGODB_URI 
+      ? process.env.MONGODB_URI.replace(/:([^@]+)@/, ':****@')
+      : 'not_defined';
+
+    const users = await Database.users.find();
+    const userSummary = users.map((u: any) => ({
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      isAdmin: u.isAdmin,
+      hasPasswordHash: !!u.passwordHash
+    }));
+
+    return res.json({
+      mode: isLocalMode ? 'Local file mode (db.json)' : 'MongoDB Atlas mode',
+      mongodb_uri_configured: !!process.env.MONGODB_URI,
+      mongodb_uri_masked: mongoUriMasked,
+      users: userSummary
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message });
+  }
+});
+
 export default router;

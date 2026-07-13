@@ -104,6 +104,10 @@ const PomodoroPage: React.FC = () => {
     }));
   };
 
+  const [customTunes, setCustomTunes] = useState<any[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rainCtxRef = useRef<{ ctx: AudioContext; source: AudioBufferSourceNode; gain: GainNode } | null>(null);
+
   useEffect(() => {
     fetchStats();
     fetchSessions();
@@ -111,6 +115,10 @@ const PomodoroPage: React.FC = () => {
     if (savedNotes) {
       setNotes(savedNotes);
     }
+    // Fetch custom music tracks
+    api.get('/jazzy/tunes')
+      .then((res) => setCustomTunes(res.data))
+      .catch((err) => console.error('Failed to load Pomodoro music tunes:', err));
   }, []);
 
   // Timer states
@@ -126,7 +134,7 @@ const PomodoroPage: React.FC = () => {
   const [notes, setNotes] = useState('');
 
   // Audio elements (mock)
-  const [audioSource, setAudioSource] = useState<'none' | 'rain' | 'lofi' | 'waves'>('none');
+  const [audioSource, setAudioSource] = useState<'none' | 'rain' | 'lofi' | 'waves'>('lofi');
 
   const timerRef = useRef<any>(null);
 
@@ -204,14 +212,115 @@ const PomodoroPage: React.FC = () => {
     };
   }, [isActive, isBreak, totalDuration, mode, notes]);
 
-  // Pause / Start
+  // ── Rain sound generator (Web Audio API – no file needed) ──────────────
+  const startRain = (volume = 0.45) => {
+    stopRain();
+    const ctx = new AudioContext();
+    const sampleRate = ctx.sampleRate;
+    const bufLen = sampleRate * 3; // 3-second loopable buffer
+    const buf = ctx.createBuffer(2, bufLen, sampleRate);
+
+    // Fill both channels with white noise
+    for (let c = 0; c < 2; c++) {
+      const data = buf.getChannelData(c);
+      for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buf;
+    source.loop = true;
+
+    // Band-pass filter → gives the "rain on glass" texture
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 300;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3500;
+
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+
+    source.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(0);
+
+    rainCtxRef.current = { ctx, source, gain };
+  };
+
+  const stopRain = () => {
+    if (rainCtxRef.current) {
+      try { rainCtxRef.current.source.stop(); } catch (_) {}
+      try { rainCtxRef.current.ctx.close(); } catch (_) {}
+      rainCtxRef.current = null;
+    }
+  };
+
+  const stopFileAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = '';
+      audioRef.current = null;
+    }
+  };
+
+  const playSound = (soundId: 'none' | 'rain' | 'lofi' | 'waves') => {
+    stopRain();
+    stopFileAudio();
+    if (soundId === 'none') return;
+
+    if (soundId === 'rain') {
+      startRain(0.45);
+      return;
+    }
+
+    const localFiles: Record<string, string> = {
+      lofi: '/sounds/lofi.mp3',
+      waves: '/sounds/waves.mp3',
+    };
+    const tune = customTunes.find((t: any) => t.id === soundId);
+    const url = (tune?.url && tune.url.trim()) ? tune.url : localFiles[soundId];
+    if (!url) return;
+
+    const audio = new Audio(url);
+    audio.loop = true;
+    audio.volume = 0.45;
+    audioRef.current = audio;
+    audio.play().catch(err => console.warn('Audio play failed:', err));
+  };
+
+  // Handle sound selector button click
+  const handleAudioSourceChange = (soundId: 'none' | 'rain' | 'lofi' | 'waves') => {
+    setAudioSource(soundId);
+    playSound(soundId);
+  };
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => { stopRain(); stopFileAudio(); };
+  }, []);
+
+  // Pause / Start — also manages music
   const toggleTimer = () => {
-    setIsActive(!isActive);
+    const nowActive = !isActive;
+    setIsActive(nowActive);
+
+    if (nowActive) {
+      if (audioSource !== 'none') playSound(audioSource);
+    } else {
+      stopRain();
+      if (audioRef.current) audioRef.current.pause();
+    }
   };
 
   // Reset
   const resetTimer = () => {
     setIsActive(false);
+    stopRain();
+    if (audioRef.current) audioRef.current.pause();
     let minutes = 25;
     if (mode === '25/5') minutes = isBreak ? 5 : 25;
     else if (mode === '50/10') minutes = isBreak ? 10 : 50;
@@ -420,7 +529,7 @@ const PomodoroPage: React.FC = () => {
                 {(['none', 'rain', 'lofi', 'waves'] as const).map(sound => (
                   <button
                     key={sound}
-                    onClick={() => setAudioSource(sound)}
+                    onClick={() => handleAudioSourceChange(sound)}
                     className={`px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-colors whitespace-nowrap cursor-pointer ${
                       audioSource === sound
                         ? 'bg-sunshine-gold/10 text-sunshine-gold'
